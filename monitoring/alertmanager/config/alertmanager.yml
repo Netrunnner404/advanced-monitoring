@@ -1,0 +1,36 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default-receiver
+  group_by: ['alertname', 'project']
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 15m
+  routes:
+    - matchers:
+        - 'channel="container-logging"'
+        - 'project="Proj-name"'
+      receiver: telegram-proj-name
+
+receivers:
+  # - name: webhook-default
+  #   webhook_configs:
+  #     - url: "http://monitoring_loki-webhook-alerts:5001/loki-alert-webhook-alerts"
+  #       send_resolved: true
+
+  - name: telegram-proj-name
+    telegram_configs:
+      - bot_token: "${TELEGRAM_BOT_TOKEN}"
+        chat_id: ${TELEGRAM_PROJ_NAME_CHAT_ID}
+        parse_mode: ''
+        message: '{{ template "telegram.default.message" . }}'
+        send_resolved: true
+
+# Default receiver
+  - name: default-receiver
+    webhook_configs:
+      - url: "http://localhost:5001/default-alert"
+
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'

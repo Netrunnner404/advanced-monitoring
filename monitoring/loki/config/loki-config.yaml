@@ -1,0 +1,104 @@
+auth_enabled: false
+# Server configuration
+server:
+  # The HTTP server will listen on all network interfaces
+  #http_listen_address: "127.0.0.1"
+  # Defines the port on which the HTTP server will listen
+  http_listen_address: 0.0.0.0  
+  http_listen_port: 3100
+common:
+  path_prefix: /loki
+  #storage:
+    #filesystem:
+      #chunks_directory: /loki/chunks
+      #rules_directory: /loki/rules
+  #replication_factor: 1
+  #ring:
+    #kvstore:
+      #store: inmemory
+
+schema_config:
+  configs:
+    # Period configuration starting from 2024-01-01
+    - from: 2020-05-15
+      # BoltDB is used for indexing log chunks
+      store: boltdb-shipper
+      # Logs are stored in the local filesystem
+      object_store: filesystem
+      # Schema version
+      schema: v11
+      # Index prefix for the BoltDB files
+      index:
+        prefix: index_
+        # Time period for each index table, one week in hours
+        period: 24h        
+
+# Storage configuration detailing where and how the logs should be stored
+storage_config:
+  # Configuration for the index store using BoltDB
+  boltdb_shipper:
+    # Directory where BoltDB index and cache files will be stored
+    active_index_directory: /loki/index
+    cache_location: /loki/boltdb-cache
+    shared_store: filesystem
+  # Filesystem storage configuration for storing chunks
+  filesystem:
+    # Directory where log chunks will be stored as files
+    directory: /loki/chunks
+
+# Limits configuration for controlling ingestion and query behavior
+limits_config:
+  # Retention policy duration: logs older than this duration will be deleted.
+  retention_period: 7d # retention period in days
+  # Whether a metric name must be enfored; false allows metrics without a name
+  enforce_metric_name: false
+  # Reject samples that are too old according to `reject_old_samples_max_age`
+  reject_old_samples: false
+  # Maximum accepted age of old samples before they are rejected
+  reject_old_samples_max_age: 168h
+
+  ingestion_rate_mb: 10 # настройка лимитов, например, можно увеличить до 10MB/sec
+  ingestion_burst_size_mb: 20 # увеличить пиковый размер
+
+
+chunk_store_config:
+  max_look_back_period: 7d
+table_manager:
+  retention_deletes_enabled: true
+  retention_period: 7d
+query_scheduler:
+  max_outstanding_requests_per_tenant: 2048  
+
+compactor:
+  working_directory: /loki/compactor
+  shared_store: filesystem
+  compaction_interval: 15m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+
+# Ingester settings - responsible for writing log data to long-term storage
+ingester:
+  lifecycler:
+    # Address where the ingester can be reached within the infrastructure
+    # address: "127.0.0.1"
+    # Ring configuration to handle distribution of series and tokens
+    address: 127.0.0.1    
+    ring:
+      # In-memory key-value store is used
+      kvstore:
+        store: inmemory
+      # Ensures every piece of data is replicated once (not distributed)
+      replication_factor: 1
+    # Time to sleep after an unclean shutdown
+    final_sleep: 0s
+  # Duration for an inactive chunk to stay in memory before being flushed to storage
+  chunk_idle_period: 30s
+  # Length of time to retain chunks in memory after flushing
+  chunk_retain_period: 30s
+
+querier:
+  query_ingesters_within: 168h # avoid https://github.com/grafana/loki/issues/6043
+analytics:
+  reporting_enabled: false
+

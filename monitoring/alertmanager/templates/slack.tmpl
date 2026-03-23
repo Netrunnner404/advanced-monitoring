@@ -1,0 +1,30 @@
+{{ define "slack.title" -}}
+[{{ .CommonLabels.severity | toUpper }}][{{ .CommonLabels.env }}][{{ .CommonLabels.project }}/{{ .CommonLabels.service }}] {{ .CommonAnnotations.summary }}
+{{- end }}
+
+{{ define "slack.text" -}}
+*🚨 Impact*
+{{ .CommonAnnotations.description }}
+
+*📍 Where*
+• Host: `{{ .CommonLabels.instance }}`
+• Service: `{{ .CommonLabels.service }}`
+• Project: `{{ .CommonLabels.project }}`
+• Environment: `{{ .CommonLabels.env }}`
+
+*⏱ Since*
+• {{ (index .Alerts 0).StartsAt }}
+
+{{ if .CommonAnnotations.dashboard_url }}
+*📊 Dashboard*
+{{ .CommonAnnotations.dashboard_url }}
+{{ end }}
+
+{{ if .CommonAnnotations.runbook_url }}
+*📘 Runbook*
+{{ .CommonAnnotations.runbook_url }}
+{{ end }}
+
+*🔕 Silence*
+{{ .ExternalURL }}/#/silences/new
+{{- end }}

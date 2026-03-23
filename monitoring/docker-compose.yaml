@@ -1,0 +1,159 @@
+version: "3.8"
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.monitoring == true
+          - node.labels.environment == prod
+      # labels:
+      #   - "traefik.enable=true"
+      #   - "traefik.constraint-label=traefik-public"
+      #   - "traefik.http.routers.prometheus.rule=Host(`example.domain`)"
+      #   - "traefik.http.routers.prometheus.entrypoints=prometheus"
+      #   - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
+      #   - "traefik.http.routers.prometheus.tls.certresolver=le"
+    volumes:
+      - type: volume
+        source: prometheus-data
+        target: /prometheus
+      - ./prometheus/config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts:/etc/prometheus/alerts:ro
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--log.level=error'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+    networks:
+      - monitoring
+      - traefik-public
+
+
+  grafana:
+    image: grafana/grafana:latest
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.monitoring == true
+          - node.labels.environment == prod
+      labels:
+        - "traefik.enable=true"
+        - "traefik.constraint-label=traefik-public"
+        - "traefik.http.routers.grafana.rule=Host(`example.domain`)"
+        - "traefik.http.routers.grafana.entrypoints=http,https"
+        - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+        - "traefik.http.routers.grafana.tls.certresolver=le"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    environment:
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=http://example.domain
+    networks:
+      - monitoring
+      - traefik-public
+
+  loki:
+    image: grafana/loki:2.9.0
+    command: -config.file=/etc/loki/config/loki-config.yaml
+    ports:
+      - target: 3100
+        published: 3100
+        protocol: tcp
+        mode: host
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.monitoring == true
+          - node.labels.environment == prod
+      labels:
+        - "traefik.enable=false"
+    volumes:
+      - ./loki/config/loki-config.yaml:/etc/loki/config/loki-config.yaml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring
+
+  promtail:
+    image: grafana/promtail:2.9.0
+    command: -config.file=/etc/promtail/config/promtail-config.yaml
+    deploy:
+      mode: global
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=false"
+    volumes:
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /etc/hostname:/etc/hostname:ro
+      - ./promtail/config/promtail-config.yaml:/etc/promtail/config/promtail-config.yaml:ro
+      - promtail-positions:/var/promtail
+    networks:
+      - monitoring
+
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--config.expand-env=true"      
+      - "--log.level=debug"
+    volumes:
+      - ./alertmanager/config/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./alertmanager/templates:/etc/alertmanager/templates:ro
+      - alertmanager-data:/alertmanager
+    environment:
+      - TELEGRAM_BOT_TOKEN
+      - TELEGRAM_EXAMPLE_PROJ_CHAT_ID       
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.monitoring == true
+          - node.labels.environment == prod
+    networks:
+      - monitoring
+      - traefik-public
+    labels:
+      - traefik.enable=true
+      - traefik.constraint-label=traefik-public
+      - traefik.http.routers.alertmanager.rule=Host(`example.domain`)
+      - traefik.http.services.alertmanager.loadbalancer.server.port=9093
+      - traefik.http.routers.alertmanager.entrypoints=https
+      - traefik.http.routers.alertmanager.tls.certresolver=le
+
+
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  alertmanager-data:  
+  loki-data:
+  promtail-positions:
+
+networks:
+  monitoring:
+    external: true
+  traefik-public:
+    external: true
+
+

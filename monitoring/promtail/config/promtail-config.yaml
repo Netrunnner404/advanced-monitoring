@@ -1,0 +1,83 @@
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 9080
+
+positions:
+  filename: "/var/promtail/positions_${HOST_HOSTNAME}.yaml" # remove "_${HOST_HOSTNAME}" if you do not use docker swarm
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+    backoff_config:
+      min_period: 1s
+      max_period: 2m
+      max_retries: 10
+    batchsize: 1048576
+    batchwait: 1s
+
+scrape_configs:
+  - job_name: docker-containers
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: ['__meta_docker_container_label_com_docker_swarm_service']
+        regex: '(.*)'
+        target_label: 'docker_swarm_service'
+
+      - source_labels: ['__meta_docker_container_label_com_docker_swarm_task_name']
+        regex: '/(.*)'
+        target_label: 'docker_task_name'
+
+      - source_labels: ['__meta_docker_image']
+        regex: '(.*)'
+        target_label: 'docker_image'
+
+      - source_labels: ['__stream']
+        regex: '(.*)'
+        target_label: '_stream'
+
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: docker_logs
+          node_hostname: "${HOST_HOSTNAME}" # remove line if you do not use docker swarm    
+          __path__: /var/lib/docker/containers/*/*.log
+
+  - job_name: syslog_files
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          __path__: /var/log/syslog*
+          job: syslog_files
+          node_hostname: "${HOST_HOSTNAME}"
+    pipeline_stages:
+      - regex:
+          expression: '^(?P<timestamp>\w+\s+\d+\s+\d+:\d+:\d+)\s+(?P<host>\S+)\s+(?P<app>\S+):\s+(?P<message>.*)$'
+      - timestamp:
+          source: timestamp
+          format: RFC3164
+          location: Europe/Moscow
+
+  - job_name: systemd_journal
+    journal:
+      max_age: 168h
+      path: /var/log/journal
+      labels:
+        job: systemd_journal
+        node_hostname: "${HOST_HOSTNAME}"
+    relabel_configs:
+      - source_labels: ['__journal__systemd_unit']
+        target_label: 'systemd_unit'
+      - source_labels: ['__journal__syslog_identifier']
+        target_label: 'syslog_identifier'
+      - source_labels: ['__journal__priority']
+        target_label: 'priority'
+    pipeline_stages:
+    - timestamp:
+        source: __journal__systemd_timestamp
+        format: RFC3339
+        location: Europe/Moscow
+    - drop:
+        older_than: 168h

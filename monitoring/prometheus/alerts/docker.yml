@@ -1,0 +1,57 @@
+groups:
+- name: container-alerts
+  rules:
+
+  # Container down (CRITICAL)
+  - alert: ContainerCrashed
+    expr: increase(docker_events_container_total{status="die", container_attributes_exitCode!="0"}[1m]) > 0
+    for: 0s
+    labels:
+      severity: critical
+      channel: container-logging
+      project: "{{ $labels.project }}"
+      container_name: "{{ $labels.container_attributes_name }}"
+      image: "{{ $labels.image }}"
+      docker_host: "{{ $labels.instance }}"
+    annotations:
+      summary: "Контейнер {{ $labels.container_attributes_name }} упал"
+
+  # Often restarts (WARNING)
+  - alert: ContainerRestarting
+    expr: |
+      sum by(container_attributes_name, image, instance) (
+        increase(docker_events_container_total{status="start", container_attributes_exitCode!="0"}[1m])
+      ) > 2
+      and
+      sum by(container_attributes_name, image, instance) (
+        increase(docker_events_container_total{status="start", container_attributes_exitCode!="0"}[1m])
+      ) <= 5
+    for: 1m
+    labels:
+      severity: warning
+      channel: container-logging
+      project: "{{ $labels.project }}"
+      container_name: "{{ $labels.container_attributes_name }}"
+      image: "{{ $labels.image }}"
+      docker_host: "{{ $labels.instance }}"
+    annotations:
+      summary: "Контейнер {{ $labels.container_attributes_name }} часто перезапускается"
+      restarts_last_minute: "{{ printf \"%.0f\" $value }}"
+
+  # Critical crash-loop (CRITICAL)
+  - alert: ContainerRestartingCritical
+    expr: |
+      sum by(container_attributes_name, image, instance) (
+        increase(docker_events_container_total{status="die", container_attributes_exitCode!="0"}[15m])
+      ) > 5
+    for: 0s
+    labels:
+      severity: critical
+      channel: container-logging
+      project: "{{ $labels.project }}"
+      container_name: "{{ $labels.container_attributes_name }}"
+      image: "{{ $labels.image }}"
+      docker_host: "{{ $labels.instance }}"
+    annotations:
+      summary: "Контейнер {{ $labels.container_attributes_name }} в критическом crash-loop"
+      crashes_last_15_minutes: "{{ printf \"%.0f\" $value }}"

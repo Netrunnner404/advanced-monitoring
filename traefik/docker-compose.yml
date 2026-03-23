@@ -1,0 +1,110 @@
+version: '3.8'
+
+services:
+
+  traefik:
+    image: traefik:v3.0
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: host
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: host
+      - target: 9090
+        published: 9090
+        protocol: tcp
+        mode: host
+      - target: 8015
+        published: 8015
+        protocol: tcp
+        mode: host
+    deploy:
+      mode: global
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 0
+        window: 120s
+      placement:
+        constraints:
+          - node.role == manager
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: stop-first
+      labels:
+        - traefik.enable=true
+        - traefik.constraint-label=traefik-public
+        - traefik.http.routers.traefik.rule="PathPrefix(`/api`) || PathPrefix(`/dashboard`)"
+        - traefik.http.routers.traefik.entrypoints=https-traefik
+        - traefik.http.routers.traefik.service=api@internal
+        - traefik.http.routers.traefik.middlewares=traefik-auth
+        - traefik.http.middlewares.traefik-auth.basicauth.usersFile=/run/secrets/traefik_basicauth
+        - traefik.http.services.dummy-svc.loadbalancer.server.port=9999
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /opt/traefik/ssl:/certificates
+    command:
+      # Swarm provider
+      - --providers.swarm=true
+      - --providers.swarm.endpoint=unix:///var/run/docker.sock
+      - --providers.swarm.exposedbydefault=false
+      - "--providers.swarm.constraints=Label(`traefik.constraint-label`, `traefik-public`)"
+      - --providers.swarm.network=traefik-public
+
+      # EntryPoints
+      - --entrypoints.http.address=:80
+      - --entrypoints.https.address=:443
+      - --entrypoints.prometheus.address=:9090
+
+      # TLS for Traefik Dashboard
+      - --entrypoints.https-traefik.address=:8015
+      - --entrypoints.https-traefik.http.tls=true
+
+      # Logs & Dashboard
+      - --log
+      - --log.format=json
+      - --accesslog
+      - --accesslog.format=json
+      - --accesslog.fields.headers.defaultMode=drop
+      - --accesslog.fields.headers.names.Referer=keep
+
+      # HTTPS Timeouts
+      - --entrypoints.https.transport.respondingTimeouts.readTimeout=60s
+      - --entrypoints.https.transport.respondingTimeouts.writeTimeout=60s
+      - --entrypoints.https.transport.respondingTimeouts.idleTimeout=180s
+
+      # Dashboard
+      - --api.dashboard=true
+
+      #HTTPS Redirect
+      - --entrypoints.http.http.redirections.entrypoint.to=https
+      - --entrypoints.http.http.redirections.entrypoint.scheme=https
+      - --entrypoints.http.http.redirections.entrypoint.permanent=true
+
+      # Let's Encrypt
+      - --certificatesresolvers.le.acme.email=example.email@example.domain
+      - --certificatesresolvers.le.acme.storage=/certificates/acme.json
+      - --certificatesresolvers.le.acme.tlschallenge=true
+
+    secrets:
+      - source: traefik_basicauth
+        target: traefik_basicauth
+        mode: 0440
+    networks:
+      - traefik-public
+
+
+volumes:
+  traefik-public-certificates:
+
+networks:
+  traefik-public:
+    external: true
+
+secrets:
+  traefik_basicauth:
+    external: true

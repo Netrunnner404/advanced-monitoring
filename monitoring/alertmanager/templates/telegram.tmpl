@@ -1,0 +1,25 @@
+{{ define "telegram.default.message" }}
+{{ if eq .Status "firing" }}
+🚨 ALERT
+{{ else }}
+✅ RESOLVED
+{{ end }}
+
+{{- if .Alerts -}}
+Контейнеры:
+{{- range .Alerts }}
+- {{ .Labels.container_name }}  
+  Образ: {{ .Labels.image }}  
+  Нода: {{ .Labels.docker_host }}  
+  Уровень: {{ .Labels.severity }}  
+  Summary: {{ .Annotations.summary }}
+{{- end }}
+{{- end }}
+
+━━━━━━━━━━━━━━━━━━
+Проект: {{ .CommonLabels.project }}
+━━━━━━━━━━━━━━━━━━
+
+⏱️ {{ if eq .Status "firing" }}Начало:{{ else }}Решено:{{ end }}
+{{ if eq .Status "firing" }}{{ .StartsAt }}{{ else }}{{ .EndsAt }}{{ end }}
+{{ end }}

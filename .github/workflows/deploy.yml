@@ -1,0 +1,62 @@
+name: Deploy Monitoring Stack
+
+on:
+  workflow_dispatch:
+  # push:
+  #   branches:
+  #     - master
+
+jobs:
+  deploy:
+    runs-on: 
+      - self-hosted
+      - example-runner-name
+
+    env:
+      STACK_NAME: monitoring
+      COMPOSE_FILE: monitoring/docker-compose.yaml
+
+    steps:
+      # 1️⃣ Checkout repo
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2️⃣ Load Alertmanager Telegram secret
+      - name: Load Telegram env secret
+        run: |
+          echo "${{ secrets.ALERTMANAGER_TELEGRAM_ENV }}" >> $GITHUB_ENV
+
+      # 3️⃣ Validate required env vars
+      - name: Validate Telegram env vars
+        run: |
+          required_vars=(
+            TELEGRAM_BOT_TOKEN
+            TELEGRAM_EXAMPLE_PROJ_CHAT_ID
+          )
+
+          for v in "${required_vars[@]}"; do
+            if [ -z "${!v}" ]; then
+              echo "❌ Missing env var: $v"
+              exit 1
+            fi
+          done
+
+          echo "✅ All Telegram env vars are present"
+
+      # 4️⃣ Deploy Docker Swarm stack
+      - name: Deploy monitoring stack
+        run: |
+          echo "🚀 Deploying stack $STACK_NAME..."
+          docker stack deploy -c $COMPOSE_FILE $STACK_NAME
+
+          echo "🔄 Forcing update of all services..."
+          for service in $(docker stack services -q $STACK_NAME); do
+            echo "Updating service $service"
+            docker service update --force --detach $service
+          done
+
+      # 5️⃣ Check all services in stack
+      - name: Check all services in stack
+        run: |
+          echo "🔍 Checking all services in stack $STACK_NAME..."
+          docker service ls --filter label=com.docker.stack.namespace=$STACK_NAME
